@@ -2082,6 +2082,9 @@ impl Dock {
         if let Some(Press { key: Some(Key::Widget(k)), at, button: Button::Left }) = self.press.as_ref().filter(|_| !locked) {
             let dy = if self.top() { p.1 - at.1 } else { at.1 - p.1 };
             if self.widgets.input.active.is_none() && dy > 12.0 && dy > (p.0 - at.0).abs() && !self.settings.side() {
+                // Pulling the widget up takes over from a sideways drag: one gesture, one drag, and the sideways one
+                // would keep a stale index after the widget leaves the strip.
+                self.wdrag = None;
                 self.pull = Some(Pull { k: *k, at: *at, out: false });
                 self.widgets.close();
                 return;
@@ -2940,6 +2943,28 @@ mod tests {
             let menu = menu::widget_entries(Lang::En, "Remove Clock", None, locked);
             assert_eq!(menu.iter().any(|e| e.action == Action::RemoveWidget), !locked);
         }
+    }
+
+    #[test]
+    fn a_sideways_drag_lets_go_when_the_widget_is_pulled_off_the_bar() {
+        let mut d = dock(Lang::En);
+        // The default layout is all auto-width; make the first tile a widget that can stand alone.
+        d.widgets.items[0].span = Span::One;
+        d.frame(1.0 / 60.0, &mut Fixed, 1.0);
+        let k = 0;
+        let p = d.target_pill();
+        let at = (p[0] + p[2] / 2.0, p[1] + p[3] / 2.0);
+        d.press = Some(Press { key: Some(Key::Widget(k)), at, button: Button::Left });
+        // Along the bar first, then up and out: the pull takes over from the sideways drag.
+        d.pointer_move((at.0 + 40.0, at.1));
+        assert!(d.wdrag.is_some(), "the sideways drag starts");
+        d.pointer_move((at.0 + 40.0, at.1 - 100.0));
+        assert!(d.pull.is_some(), "dragging up pulls the widget off");
+        d.pointer_move((at.0 + 40.0, at.1 - 400.0));
+        assert!(d.pull.as_ref().is_some_and(|pl| pl.out), "past the rim it leaves the bar");
+        assert!(d.tear_off().is_some(), "the widget floats");
+        assert!(d.wdrag.is_none(), "the sideways drag went with it, it cannot keep the next widget");
+        assert!(!d.holds_pointer(), "nothing holds the bar open");
     }
 
     #[test]
