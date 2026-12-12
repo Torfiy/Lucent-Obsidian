@@ -76,7 +76,7 @@ use winit::application::ApplicationHandler;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
-use winit::keyboard::{Key as WKey, ModifiersState, NamedKey};
+use winit::keyboard::{Key as WKey, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 use winit::monitor::MonitorHandle;
 use winit::platform::windows::{MonitorHandleExtWindows, WindowAttributesExtWindows};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -3792,11 +3792,19 @@ fn same<T: serde::Serialize>(a: &T, b: &T) -> bool {
 }
 
 /// A pressed key as the widgets' text fields read it (Ctrl+V pastes the clipboard's text on one line).
-/// shortcut: no Ctrl+arrow word jumps, double-click word selection or undo; add them to `Caret` if fields grow.
+/// shortcut: no double-click word selection or undo; add them to `Caret` if fields grow.
 fn key_in(event: &winit::event::KeyEvent, mods: ModifiersState) -> Option<KeyIn> {
     match &event.logical_key {
         WKey::Named(NamedKey::Backspace) => Some(KeyIn::Backspace),
         WKey::Named(NamedKey::Delete) => Some(KeyIn::Delete),
+        WKey::Named(NamedKey::ArrowLeft) if mods.control_key() && mods.shift_key() => {
+            Some(KeyIn::SelWordLeft)
+        }
+        WKey::Named(NamedKey::ArrowRight) if mods.control_key() && mods.shift_key() => {
+            Some(KeyIn::SelWordRight)
+        }
+        WKey::Named(NamedKey::ArrowLeft) if mods.control_key() => Some(KeyIn::WordLeft),
+        WKey::Named(NamedKey::ArrowRight) if mods.control_key() => Some(KeyIn::WordRight),
         WKey::Named(NamedKey::ArrowLeft) if mods.shift_key() => Some(KeyIn::SelLeft),
         WKey::Named(NamedKey::ArrowRight) if mods.shift_key() => Some(KeyIn::SelRight),
         WKey::Named(NamedKey::Home) if mods.shift_key() => Some(KeyIn::SelHome),
@@ -3813,11 +3821,15 @@ fn key_in(event: &winit::event::KeyEvent, mods: ModifiersState) -> Option<KeyIn>
         WKey::Named(NamedKey::Home) => Some(KeyIn::Home),
         WKey::Named(NamedKey::Tab) if mods.shift_key() => Some(KeyIn::BackTab),
         WKey::Named(NamedKey::Tab) => Some(KeyIn::Tab),
-        WKey::Character(c) if mods.control_key() => match c.to_ascii_lowercase().as_str() {
-            "v" => overlay::clipboard_text().map(|t| KeyIn::Text(t.replace(['\r', '\n'], " "))),
-            "a" => Some(KeyIn::SelectAll),
-            "c" => Some(KeyIn::Copy),
-            "x" => Some(KeyIn::Cut),
+        // Control shortcuts follow where the key sits, not the letter the layout puts on it: on a Cyrillic
+        // layout Ctrl+A reports «ф» in the logical key, so comparing letters lost Ctrl+A / C / X / V.
+        _ if mods.control_key() => match event.physical_key {
+            PhysicalKey::Code(KeyCode::KeyV) => {
+                overlay::clipboard_text().map(|t| KeyIn::Text(t.replace(['\u{000d}', '\n'], " ")))
+            }
+            PhysicalKey::Code(KeyCode::KeyA) => Some(KeyIn::SelectAll),
+            PhysicalKey::Code(KeyCode::KeyC) => Some(KeyIn::Copy),
+            PhysicalKey::Code(KeyCode::KeyX) => Some(KeyIn::Cut),
             _ => None,
         },
         _ => event.text.as_ref().filter(|t| !t.chars().any(char::is_control)).map(|t| KeyIn::Text(t.to_string())),

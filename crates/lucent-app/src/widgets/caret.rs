@@ -77,6 +77,38 @@ impl Caret {
             }
             KeyIn::SelLeft => self.go(back, true),
             KeyIn::SelRight => self.go(fwd, true),
+            KeyIn::WordLeft | KeyIn::WordRight => {
+                // With a selection, the jump collapses it to the side it points to, as an arrow does.
+                let to_back = (*k == KeyIn::WordLeft) != rtl;
+                let to = match self.selection() {
+                    Some((a, b)) => {
+                        if to_back {
+                            a
+                        } else {
+                            b
+                        }
+                    }
+                    None => {
+                        let chars: Vec<char> = text.chars().collect();
+                        if to_back {
+                            word_start(&chars, self.at)
+                        } else {
+                            word_end(&chars, self.at)
+                        }
+                    }
+                };
+                self.go(to, false);
+            }
+            KeyIn::SelWordLeft | KeyIn::SelWordRight => {
+                let to_back = (*k == KeyIn::SelWordLeft) != rtl;
+                let chars: Vec<char> = text.chars().collect();
+                let to = if to_back {
+                    word_start(&chars, self.at)
+                } else {
+                    word_end(&chars, self.at)
+                };
+                self.go(to, true);
+            }
             KeyIn::Home => self.go(0, false),
             KeyIn::End => self.go(n, false),
             KeyIn::SelHome => self.go(0, true),
@@ -168,6 +200,31 @@ pub(crate) fn byte(text: &str, i: usize) -> usize {
     text.char_indices().nth(i).map_or(text.len(), |(b, _)| b)
 }
 
+/// Start of the word before `i`: back over the separators, then back over the word itself (Ctrl+Left).
+fn word_start(chars: &[char], i: usize) -> usize {
+    let mut j = i.min(chars.len());
+    while j > 0 && !chars[j - 1].is_alphanumeric() {
+        j -= 1;
+    }
+    while j > 0 && chars[j - 1].is_alphanumeric() {
+        j -= 1;
+    }
+    j
+}
+
+/// End of the word after `i`: forward over the separators, then over the word itself (Ctrl+Right).
+fn word_end(chars: &[char], i: usize) -> usize {
+    let n = chars.len();
+    let mut j = i.min(n);
+    while j < n && !chars[j].is_alphanumeric() {
+        j += 1;
+    }
+    while j < n && chars[j].is_alphanumeric() {
+        j += 1;
+    }
+    j
+}
+
 /// The first strong letter is Arabic, Persian or Hebrew (bidi paragraph direction, as cosmic-text sets the line).
 pub(crate) fn is_rtl(text: &str) -> bool {
     text.chars()
@@ -239,6 +296,27 @@ mod tests {
         let (_, c) = run("سلام", &[KeyIn::Home, KeyIn::Left]);
         assert_eq!(c.at, 1);
         assert!(is_rtl("سلام") && is_rtl("12 سلام") && !is_rtl("cpu") && !is_rtl(""));
+    }
+
+    #[test]
+    fn word_jumps_skip_to_the_neighbouring_word() {
+        // "cpu gpu ram" — Ctrl+Left from the end lands on «ram», again on «gpu».
+        let (_, c) = run("cpu gpu ram", &[KeyIn::WordLeft]);
+        assert_eq!(c.at, 8);
+        let (_, c) = run("cpu gpu ram", &[KeyIn::WordLeft, KeyIn::WordLeft]);
+        assert_eq!(c.at, 4);
+        let (_, c) = run("cpu gpu ram", &[KeyIn::Home, KeyIn::WordRight]);
+        assert_eq!(c.at, 3);
+        // Separators are skipped, not stepped over one by one.
+        let (_, c) = run("a,  b", &[KeyIn::Home, KeyIn::WordRight, KeyIn::WordRight]);
+        assert_eq!(c.at, 5);
+        let (_, c) = run("a,  b", &[KeyIn::WordLeft]);
+        assert_eq!(c.at, 4);
+        // Ctrl+Shift selects the word jumped over; a plain jump collapses a selection.
+        let (_, c) = run("cpu gpu", &[KeyIn::Home, KeyIn::SelWordRight]);
+        assert_eq!(c.selection(), Some((0, 3)));
+        let (_, c) = run("hello", &[KeyIn::SelectAll, KeyIn::WordLeft]);
+        assert_eq!((c.at, c.selection()), (0, None));
     }
 
     #[test]

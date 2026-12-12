@@ -106,7 +106,7 @@ pub enum KeyIn {
     Tab,
     /// Shift+Tab.
     BackTab,
-    // Text editing (`caret::Caret`): Delete, End, Shift+arrows / Home / End, Ctrl+A, Ctrl+C, Ctrl+X.
+    // Text editing (`caret::Caret`): Delete, End, Shift+arrows / Home / End, Ctrl+arrows, Ctrl+A, Ctrl+C, Ctrl+X.
     Delete,
     End,
     SelLeft,
@@ -116,6 +116,12 @@ pub enum KeyIn {
     SelectAll,
     Copy,
     Cut,
+    /// Ctrl+Left / Ctrl+Right: to the start of the previous word / the end of the next one.
+    WordLeft,
+    WordRight,
+    /// Ctrl+Shift+Left / Ctrl+Shift+Right: the same, selecting.
+    SelWordLeft,
+    SelWordRight,
 }
 
 /// Pointer and keyboard since the last frame, plus what controls keep between frames.
